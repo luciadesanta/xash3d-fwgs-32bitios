@@ -22,6 +22,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --sparse "$GH/theos/sdks.git" $HOME/sdks/repo
           git -C $HOME/sdks/repo sparse-checkout set iPhoneOS10.3.sdk
           mv $HOME/sdks/repo/iPhoneOS10.3.sdk $HOME/sdks/iPhoneOS10.3.sdk
+          touch $HOME/sdks/iPhoneOS10.3.sdk/usr/include/AvailabilityVersions.h
 
       - name: Set iOS 8 armv7 Environment
         run: |
