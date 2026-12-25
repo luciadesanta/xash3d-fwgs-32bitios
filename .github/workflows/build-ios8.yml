@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          brew install cmake ninja python@3.11
+          python3 -m pip install --upgrade pip cmake ninja
 
       - name: Download 32-bit iPhoneOS 10.3 SDK
         run: |
