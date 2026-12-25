@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-armv7:
-    runs-on: macos-13
+    runs-on: macos-15-intel
     steps:
       - name: Install build dependencies
         run: |
