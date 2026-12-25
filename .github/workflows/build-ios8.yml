@@ -7,83 +7,119 @@ on:
 
 env:
   GH: "https://github.com"
+  IOS_PREFIX: "/home/runner/ios-toolchain"
+  IOS_SDK: "/home/runner/sdks/iPhoneOS10.3.sdk"
+  SRC_DIR: "/home/runner/src"
 
 jobs:
   build-armv7-linux:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Linux build tools & Clang
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y build-essential clang llvm lld cmake ninja-build \
             autoconf automake libtool pkg-config libssl-dev libxml2-dev uuid-dev \
-            zlib1g-dev libbz2-dev libblocksruntime-dev python3 git curl zip
+            zlib1g-dev libbz2-dev libblocksruntime-dev python3 git curl zip file
 
       - name: Build apple-libdispatch, apple-libtapi & cctools-port
         run: |
-          mkdir -p $HOME/ios-toolchain
-          export PKG_CONFIG_PATH="$HOME/ios-toolchain/lib/pkgconfig"
+          set -euo pipefail
+          mkdir -p "$IOS_PREFIX" "$SRC_DIR"
+          cd "$SRC_DIR"
 
           git clone --depth 1 "$GH/tpoechtrager/apple-libdispatch.git"
           cmake -S apple-libdispatch -B apple-libdispatch/build -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_INSTALL_PREFIX=$HOME/ios-toolchain
+            -DCMAKE_INSTALL_PREFIX="$IOS_PREFIX"
           cmake --build apple-libdispatch/build --target install
 
           git clone --depth 1 "$GH/tpoechtrager/apple-libtapi.git"
-          INSTALLPREFIX=$HOME/ios-toolchain ./apple-libtapi/build.sh
+          INSTALLPREFIX="$IOS_PREFIX" ./apple-libtapi/build.sh
           ./apple-libtapi/install.sh
 
           git clone --depth 1 "$GH/tpoechtrager/cctools-port.git"
           cd cctools-port/cctools
-          ./configure --prefix=$HOME/ios-toolchain \
+          ./configure --prefix="$IOS_PREFIX" \
             --target=arm-apple-darwin11 \
-            --with-libtapi=$HOME/ios-toolchain \
-            --with-libdispatch=$HOME/ios-toolchain \
+            --with-libtapi="$IOS_PREFIX" \
+            --with-libdispatch="$IOS_PREFIX" \
             --with-libblocksruntime=/usr
-          make -j$(nproc)
+          make -j"$(nproc)"
           make install
-          echo "$HOME/ios-toolchain/bin" >> $GITHUB_PATH
-          echo "LD_LIBRARY_PATH=$HOME/ios-toolchain/lib" >> $GITHUB_ENV
+
+          echo "$IOS_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$IOS_PREFIX/lib" >> "$GITHUB_ENV"
 
       - name: Download 32-bit iPhoneOS 10.3 SDK
         run: |
-          mkdir -p $HOME/sdks
-          git clone --depth 1 --filter=blob:none --sparse "$GH/theos/sdks.git" $HOME/sdks/repo
-          git -C $HOME/sdks/repo sparse-checkout set iPhoneOS10.3.sdk
-          mv $HOME/sdks/repo/iPhoneOS10.3.sdk $HOME/sdks/iPhoneOS10.3.sdk
-          touch $HOME/sdks/iPhoneOS10.3.sdk/usr/include/AvailabilityVersions.h
+          set -euo pipefail
+          mkdir -p "$(dirname "$IOS_SDK")" "$SRC_DIR/sdk-repo"
+          git clone --depth 1 --filter=blob:none --sparse "$GH/theos/sdks.git" "$SRC_DIR/sdk-repo"
+          git -C "$SRC_DIR/sdk-repo" sparse-checkout set iPhoneOS10.3.sdk
+          mv "$SRC_DIR/sdk-repo/iPhoneOS10.3.sdk" "$IOS_SDK"
+          rm -rf "$SRC_DIR/sdk-repo"
+          test -f "$IOS_SDK/usr/include/AvailabilityVersions.h" || : > "$IOS_SDK/usr/include/AvailabilityVersions.h"
 
       - name: Set iOS 8 armv7 Cross-Compiler Environment
         run: |
-          SDK="$HOME/sdks/iPhoneOS10.3.sdk"
-          BIN="$HOME/ios-toolchain/bin"
-          FLAGS="-target armv7-apple-ios8.0 -isysroot $SDK -B$BIN -Wno-error=declaration-after-statement"
-          echo "SDK=$SDK" >> $GITHUB_ENV
-          echo "CC=clang $FLAGS" >> $GITHUB_ENV
-          echo "CXX=clang++ $FLAGS -stdlib=libc++" >> $GITHUB_ENV
-          echo "AR=$BIN/arm-apple-darwin11-ar" >> $GITHUB_ENV
-          echo "RANLIB=$BIN/arm-apple-darwin11-ranlib" >> $GITHUB_ENV
-          echo "STRIP=$BIN/arm-apple-darwin11-strip" >> $GITHUB_ENV
-          echo "CFLAGS=$FLAGS -O2" >> $GITHUB_ENV
-          echo "CXXFLAGS=$FLAGS -O2 -stdlib=libc++" >> $GITHUB_ENV
-          echo "LDFLAGS=$FLAGS -fuse-ld=$BIN/arm-apple-darwin11-ld" >> $GITHUB_ENV
+          BIN="$IOS_PREFIX/bin"
+          COMMON="-target armv7-apple-ios8.0 -isysroot $IOS_SDK -B$BIN -miphoneos-version-min=8.0 -Wno-error=declaration-after-statement"
+          echo "SDK=$IOS_SDK" >> "$GITHUB_ENV"
+          echo "CC=clang $COMMON" >> "$GITHUB_ENV"
+          echo "CXX=clang++ $COMMON -stdlib=libc++" >> "$GITHUB_ENV"
+          echo "AR=$BIN/arm-apple-darwin11-ar" >> "$GITHUB_ENV"
+          echo "RANLIB=$BIN/arm-apple-darwin11-ranlib" >> "$GITHUB_ENV"
+          echo "STRIP=$BIN/arm-apple-darwin11-strip" >> "$GITHUB_ENV"
+          echo "CFLAGS=$COMMON -O2" >> "$GITHUB_ENV"
+          echo "CXXFLAGS=$COMMON -O2 -stdlib=libc++" >> "$GITHUB_ENV"
+          echo "LDFLAGS=$COMMON -Wl,-sdk_version,10.3 -Wl,-undefined,dynamic_lookup" >> "$GITHUB_ENV"
+          echo "LINKFLAGS=$COMMON -Wl,-sdk_version,10.3 -Wl,-undefined,dynamic_lookup" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_LIBDIR=$IOS_PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
 
-      - name: Build SDL2 (Static libSDL2.a for iOS 8 armv7)
+      - name: Build & Install SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
+          set -euo pipefail
+          cd "$SRC_DIR"
           git clone --depth 1 --branch release-2.0.14 "$GH/libsdl-org/SDL.git"
+
+          cat <<'EOF' > SDL/src/misc/macosx/SDL_sysurl.m
+          #include "../../SDL_internal.h"
+          #include "SDL_hints.h"
+
+          int SDL_SYS_OpenURL(const char *url)
+          {
+              (void)url;
+              return -1;
+          }
+          EOF
+
+          cat <<EOF > "$SRC_DIR/ios-armv7.cmake"
+          set(CMAKE_SYSTEM_NAME iOS)
+          set(CMAKE_SYSTEM_PROCESSOR armv7)
+          set(CMAKE_OSX_SYSROOT "$IOS_SDK")
+          set(CMAKE_OSX_ARCHITECTURES armv7)
+          set(CMAKE_OSX_DEPLOYMENT_TARGET "8.0")
+          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+          set(CMAKE_FIND_ROOT_PATH "$IOS_SDK" "$IOS_PREFIX")
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          EOF
+
           cmake -S SDL -B SDL/build -G Ninja \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_SYSROOT="$SDK" \
-            -DCMAKE_OSX_ARCHITECTURES=armv7 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=8.0 \
+            -DCMAKE_TOOLCHAIN_FILE="$SRC_DIR/ios-armv7.cmake" \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_FLAGS="$CFLAGS" \
             -DCMAKE_CXX_FLAGS="$CXXFLAGS" \
             -DCMAKE_AR="$AR" \
             -DCMAKE_RANLIB="$RANLIB" \
-            -DCMAKE_LINKER="$HOME/ios-toolchain/bin/arm-apple-darwin11-ld" \
+            -DCMAKE_INSTALL_PREFIX="$IOS_PREFIX" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DSDL_SHARED=OFF \
             -DSDL_STATIC=ON \
@@ -93,40 +129,45 @@ jobs:
             -DSDL_FORCEFEEDBACK=OFF \
             -DCARBON_LIBRARY="" \
             -DCOCOA_LIBRARY="" \
-            -DFORCEFEEDBACK="" \
-            -DIOS=ON
+            -DFORCEFEEDBACK=""
           cmake --build SDL/build
+          cmake --install SDL/build
 
       - name: Clone & Build Xash3D FWGS (with nanogl)
         run: |
+          set -euo pipefail
+          cd "$SRC_DIR"
           git clone --recursive "$GH/FWGS/xash3d-fwgs.git"
           cd xash3d-fwgs
           git submodule update --init --checkout 3rdparty/nanogl
           python3 ./waf configure -T release \
             --enable-gles1 \
             --enable-nanogl \
-            --sdl2="$GITHUB_WORKSPACE/SDL" \
+            --sdl2="$IOS_PREFIX" \
             --enable-static-binary=no
-          python3 ./waf build
+          python3 ./waf build -j"$(nproc)"
 
       - name: Build cs16-client (GoldSrc Protocol 48 client.dylib)
         run: |
+          set -euo pipefail
+          cd "$SRC_DIR"
           git clone --recursive "$GH/FWGS/cs16-client.git"
           cd cs16-client
           python3 ./waf configure -T release
-          python3 ./waf build
+          python3 ./waf build -j"$(nproc)"
 
-      - name: Package Binaries & Upload Artifact
+      - name: Package Binaries
         run: |
-          mkdir -p out/xash3d-ios.app/cstrike/cl_dlls
-          cp xash3d-fwgs/build/engine/xash out/xash3d-ios.app/xash3d-ios
-          cp xash3d-fwgs/build/ref/gl/*.dylib out/xash3d-ios.app/ || true
-          cp xash3d-fwgs/build/filesystem/*.dylib out/xash3d-ios.app/ || true
-          cp cs16-client/build/cl_dll/*.dylib out/xash3d-ios.app/cstrike/cl_dlls/client.dylib
-          cd out && zip -r ../xash3d-ios8-armv7.zip xash3d-ios.app
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out/xash3d-ios.app/cstrike/cl_dlls"
+          find "$SRC_DIR/xash3d-fwgs/build" -maxdepth 3 -type f \( -name "xash" -o -name "*.dylib" \) -exec cp {} "$GITHUB_WORKSPACE/out/xash3d-ios.app/" \;
+          find "$SRC_DIR/cs16-client/build" -type f -name "*.dylib" -exec cp {} "$GITHUB_WORKSPACE/out/xash3d-ios.app/cstrike/cl_dlls/" \;
+          (cd "$GITHUB_WORKSPACE/out" && zip -r "$GITHUB_WORKSPACE/xash3d-ios8-armv7.zip" xash3d-ios.app)
 
       - name: Upload Build Artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
+          if-no-files-found: ignore
