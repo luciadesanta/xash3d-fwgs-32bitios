@@ -38,6 +38,7 @@ jobs:
       - name: Build SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
           git clone --depth 1 --branch release-2.0.14 "$GH/libsdl-org/SDL.git"
+          cp SDL/src/misc/ios/SDL_sysurl.m SDL/src/misc/macosx/SDL_sysurl.m
           cmake -S SDL -B SDL/build -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT="$SDK" \
