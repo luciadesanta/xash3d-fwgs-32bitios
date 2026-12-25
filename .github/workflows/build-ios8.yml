@@ -83,25 +83,47 @@ jobs:
           EOF
 
           python3 - <<'EOF'
+          import re
           from pathlib import Path
 
           p = Path("SDL/src/video/uikit/SDL_uikitviewcontroller.m")
           text = p.read_text()
 
-          old = """            [viewcontroller setNeedsUpdateOfHomeIndicatorAutoHidden];
-            [viewcontroller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];"""
+          pattern = re.compile(
+              r"([ \t]*)\[viewcontroller\s+setNeedsUpdateOfHomeIndicatorAutoHidden\s*\];\s*\n"
+              r"[ \t]*\[viewcontroller\s+setNeedsUpdateOfScreenEdgesDeferringSystemGestures\s*\];"
+          )
 
-          new = """#if defined(__IPHONE_11_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_11_0
-                      if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
-                          [viewcontroller performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];
-                      }
-                      if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]) {
-                          [viewcontroller performSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)];
-                      }
-          #endif"""
+          def repl(m):
+              ind = m.group(1)
+              return (
+                  f"{ind}#if defined(__IPHONE_11_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_11_0\n"
+                  f"{ind}if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {{\n"
+                  f"{ind}    [viewcontroller performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];\n"
+                  f"{ind}}}\n"
+                  f"{ind}if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]) {{\n"
+                  f"{ind}    [viewcontroller performSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)];\n"
+                  f"{ind}}}\n"
+                  f"{ind}#endif"
+              )
 
-          assert old in text, "Expected lines not found in SDL_uikitviewcontroller.m"
-          p.write_text(text.replace(old, new, 1))
+          new_text, count = pattern.subn(repl, text)
+          print(f"Patched SDL_uikitviewcontroller.m occurrences: {count}")
+          if count == 0:
+              # Fallback: neutralize individual calls if they aren't adjacent
+              text = re.sub(
+                  r"\[viewcontroller\s+setNeedsUpdateOfHomeIndicatorAutoHidden\s*\];",
+                  "if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) { [viewcontroller performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]; }",
+                  text,
+              )
+              text = re.sub(
+                  r"\[viewcontroller\s+setNeedsUpdateOfScreenEdgesDeferringSystemGestures\s*\];",
+                  "if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]) { [viewcontroller performSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]; }",
+                  text,
+              )
+              p.write_text(text)
+          else:
+              p.write_text(new_text)
           EOF
 
           cat <<EOF > "$SRC_DIR/ios-armv7.cmake"
