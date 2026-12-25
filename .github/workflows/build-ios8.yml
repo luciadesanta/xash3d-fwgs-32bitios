@@ -65,22 +65,6 @@ jobs:
           rm -rf "$SRC_DIR/sdk-repo"
           test -f "$IOS_SDK/usr/include/AvailabilityVersions.h" || : > "$IOS_SDK/usr/include/AvailabilityVersions.h"
 
-      - name: Set iOS 8 armv7 Cross-Compiler Environment
-        run: |
-          BIN="$IOS_PREFIX/bin"
-          COMMON="-target armv7-apple-ios8.0 -isysroot $IOS_SDK -B$BIN -miphoneos-version-min=8.0 -Wno-error=declaration-after-statement"
-          echo "SDK=$IOS_SDK" >> "$GITHUB_ENV"
-          echo "CC=clang $COMMON" >> "$GITHUB_ENV"
-          echo "CXX=clang++ $COMMON -stdlib=libc++" >> "$GITHUB_ENV"
-          echo "AR=$BIN/arm-apple-darwin11-ar" >> "$GITHUB_ENV"
-          echo "RANLIB=$BIN/arm-apple-darwin11-ranlib" >> "$GITHUB_ENV"
-          echo "STRIP=$BIN/arm-apple-darwin11-strip" >> "$GITHUB_ENV"
-          echo "CFLAGS=$COMMON -O2" >> "$GITHUB_ENV"
-          echo "CXXFLAGS=$COMMON -O2 -stdlib=libc++" >> "$GITHUB_ENV"
-          echo "LDFLAGS=$COMMON -Wl,-sdk_version,10.3 -Wl,-undefined,dynamic_lookup" >> "$GITHUB_ENV"
-          echo "LINKFLAGS=$COMMON -Wl,-sdk_version,10.3 -Wl,-undefined,dynamic_lookup" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_LIBDIR=$IOS_PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
-
       - name: Build & Install SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
           set -euo pipefail
@@ -96,6 +80,28 @@ jobs:
               (void)url;
               return -1;
           }
+          EOF
+
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          p = Path("SDL/src/video/uikit/SDL_uikitviewcontroller.m")
+          text = p.read_text()
+
+          old = """            [viewcontroller setNeedsUpdateOfHomeIndicatorAutoHidden];
+            [viewcontroller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];"""
+
+          new = """#if defined(__IPHONE_11_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_11_0
+                      if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
+                          [viewcontroller performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)];
+                      }
+                      if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]) {
+                          [viewcontroller performSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)];
+                      }
+          #endif"""
+
+          assert old in text, "Expected lines not found in SDL_uikitviewcontroller.m"
+          p.write_text(text.replace(old, new, 1))
           EOF
 
           cat <<EOF > "$SRC_DIR/ios-armv7.cmake"
