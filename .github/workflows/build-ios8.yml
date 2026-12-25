@@ -1,0 +1,76 @@
+name: Build Xash3D FWGS (iOS 8 armv7)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-armv7:
+    runs-on: macos-13
+    steps:
+      - name: Install build dependencies
+        run: |
+          brew install cmake ninja python@3.11
+
+      - name: Download 32-bit iPhoneOS 10.3 SDK
+        run: |
+          mkdir -p $HOME/sdks
+          curl -L https://github.com -o $HOME/sdks/sdk.tar.xz
+          tar -xf $HOME/sdks/sdk.tar.xz -C $HOME/sdks/
+
+      - name: Set iOS 8 armv7 Environment
+        run: |
+          SDK="$HOME/sdks/iPhoneOS10.3.sdk"
+          FLAGS="-arch armv7 -isysroot $SDK -miphoneos-version-min=8.0 -fembed-bitcode=no"
+          echo "SDK=$SDK" >> $GITHUB_ENV
+          echo "CC=clang $FLAGS" >> $GITHUB_ENV
+          echo "CXX=clang++ $FLAGS -stdlib=libc++" >> $GITHUB_ENV
+          echo "CFLAGS=$FLAGS -O2" >> $GITHUB_ENV
+          echo "CXXFLAGS=$FLAGS -O2 -stdlib=libc++" >> $GITHUB_ENV
+          echo "LDFLAGS=$FLAGS -Wl,-arch,armv7" >> $GITHUB_ENV
+
+      - name: Build SDL2 (Static libSDL2.a for iOS 8 armv7)
+        run: |
+          git clone --depth 1 --branch release-2.28.5 https://github.com/libsdl-org/SDL.git
+          cmake -S SDL -B SDL/build -G Ninja \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT="$SDK" \
+            -DCMAKE_OSX_ARCHITECTURES=armv7 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=8.0 \
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF
+          cmake --build SDL/build
+
+      - name: Clone & Build Xash3D FWGS (with nanogl)
+        run: |
+          git clone --recursive https://github.com
+          cd xash3d-fwgs
+          git submodule update --init --checkout 3rdparty/nanogl
+          python3 ./waf configure -T release \
+            --enable-gles1 \
+            --enable-nanogl \
+            --sdl2="$GITHUB_WORKSPACE/SDL" \
+            --enable-static-binary=no
+          python3 ./waf build
+
+      - name: Build cs16-client (GoldSrc Protocol 48 client.dylib)
+        run: |
+          git clone --recursive https://github.com
+          cd cs16-client
+          python3 ./waf configure -T release
+          python3 ./waf build
+
+      - name: Package Binaries & Upload Artifact
+        run: |
+          mkdir -p out/xash3d-ios.app/cstrike/cl_dlls
+          cp xash3d-fwgs/build/engine/xash out/xash3d-ios.app/xash3d-ios
+          cp xash3d-fwgs/build/ref/gl/*.dylib out/xash3d-ios.app/ || true
+          cp xash3d-fwgs/build/filesystem/*.dylib out/xash3d-ios.app/ || true
+          cp cs16-client/build/cl_dll/*.dylib out/xash3d-ios.app/cstrike/cl_dlls/client.dylib
+          cd out && zip -r ../xash3d-ios8-armv7.zip xash3d-ios.app
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xash3d-ios8-armv7
+          path: xash3d-ios8-armv7.zip
