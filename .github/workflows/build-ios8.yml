@@ -57,7 +57,7 @@ jobs:
           git -C "$SRC_DIR/sdk-repo" sparse-checkout set iPhoneOS10.3.sdk
           mv "$SRC_DIR/sdk-repo/iPhoneOS10.3.sdk" "$IOS_SDK"
           rm -rf "$SRC_DIR/sdk-repo"
-          test -f "$IOS_SDK/usr/include/AvailabilityVersions.h" || : > "$IOS_SDK/usr/include/AvailabilityVersions.h"
+          test -f "$IOS_SDK/usr/include/AvailabilityVersions.h"
       - name: Build & Install SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
           set -euo pipefail
@@ -117,6 +117,31 @@ jobs:
           else:
               p.write_text(new_text)
           EOF
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path("SDL/src/file/cocoa/SDL_rwopsbundlesupport.m")
+          text = p.read_text()
+          fields = [
+              ("NSFileManager", "file_manager"),
+              ("NSString", "resource_path"),
+              ("NSString", "ns_string_file_component"),
+              ("NSString", "full_path_with_file_to_try"),
+          ]
+          assignments = []
+          for typename, name in fields:
+              pattern = re.compile(rf"(?m)^([ \t]*){typename}\s*\*\s*{name}\s*=\s*(.+);[ \t]*$")
+              text, count = pattern.subn(lambda m: f"{m.group(1)}{name} = {m.group(2)};", text, count=1)
+              if count != 1:
+                  raise SystemExit(f"Expected one initialized {name} declaration in SDL source")
+              assignments.append(f"    {typename}* {name};")
+          marker = re.compile(r"(?m)^([ \t]*)FILE\s*\*\s*fp\s*=\s*NULL;[ \t]*$")
+          text, count = marker.subn(lambda m: m.group(0) + "\n" + "\n".join(m.group(1) + item for item in assignments), text, count=1)
+          if count != 1:
+              raise SystemExit("Could not find SDL bundle function local declarations")
+          p.write_text(text)
+          print("Moved SDL bundle locals before statements for C89 compatibility")
+          PY
           cat <<EOF > "$SRC_DIR/ios-armv7.cmake"
           set(CMAKE_SYSTEM_NAME iOS)
           set(CMAKE_SYSTEM_PROCESSOR armv7)
@@ -145,6 +170,7 @@ jobs:
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DSDL_SHARED=OFF \
             -DSDL_STATIC=ON \
+            -DSDL_STATIC_PIC=ON \
             -DSDL_TEST=OFF \
             -DSDL_COCOA=OFF \
             -DSDL_CARBON=OFF \
@@ -165,7 +191,6 @@ jobs:
           export CXXFLAGS="$IOS_FLAGS -O2 -stdlib=libc++"
           export LDFLAGS="$IOS_FLAGS -L$IOS_PREFIX/lib"
           export PKG_CONFIG_LIBDIR="$IOS_PREFIX/lib/pkgconfig"
-          export PKG_CONFIG_SYSROOT_DIR="$IOS_SDK"
           cd "$SRC_DIR"
           git clone --recursive "$GH/FWGS/xash3d-fwgs.git"
           cd xash3d-fwgs
@@ -185,7 +210,6 @@ jobs:
           export CXXFLAGS="$IOS_FLAGS -O2 -stdlib=libc++"
           export LDFLAGS="$IOS_FLAGS -L$IOS_PREFIX/lib"
           export PKG_CONFIG_LIBDIR="$IOS_PREFIX/lib/pkgconfig"
-          export PKG_CONFIG_SYSROOT_DIR="$IOS_SDK"
           cd "$SRC_DIR"
           git clone --recursive "$GH/FWGS/cs16-client.git"
           cd cs16-client
@@ -194,17 +218,33 @@ jobs:
       - name: Package Binaries
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/out/xash3d-ios.app/cstrike/cl_dlls"
-          find "$SRC_DIR/xash3d-fwgs/build" -maxdepth 3 -type f \( -name "xash" -o -name "*.dylib" \) -exec cp {} "$GITHUB_WORKSPACE/out/xash3d-ios.app/" \;
-          find "$SRC_DIR/cs16-client/build" -type f -name "*.dylib" -exec cp {} "$GITHUB_WORKSPACE/out/xash3d-ios.app/cstrike/cl_dlls/" \;
-          (cd "$GITHUB_WORKSPACE/out" && zip -r "$GITHUB_WORKSPACE/xash3d-ios8-armv7.zip" xash3d-ios.app)
+          APP="$GITHUB_WORKSPACE/out/xash3d-ios8-armv7"
+          mkdir -p "$APP/cstrike/cl_dlls"
+          mapfile -t ENGINE_BINS < <(find "$SRC_DIR/xash3d-fwgs/build" -type f \( -name "xash" -o -name "*.dylib" \))
+          mapfile -t CLIENT_BINS < <(find "$SRC_DIR/cs16-client/build" -type f -name "*.dylib")
+          test "${#ENGINE_BINS[@]}" -gt 0
+          test "${#CLIENT_BINS[@]}" -gt 0
+          for f in "${ENGINE_BINS[@]}" "${CLIENT_BINS[@]}"; do
+            file "$f"
+            file "$f" | grep -Eq 'Mach-O.*(arm|ARM)'
+          done
+          for f in "${ENGINE_BINS[@]}"; do cp "$f" "$APP/"; done
+          for f in "${CLIENT_BINS[@]}"; do cp "$f" "$APP/cstrike/cl_dlls/"; done
+          (cd "$GITHUB_WORKSPACE/out" && zip -qr "$GITHUB_WORKSPACE/xash3d-ios8-armv7.zip" xash3d-ios8-armv7)
       - name: Upload Build Artifact
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
-          if-no-files-found: ignore
+          if-no-files-found: error
+
+
+
+
+
+
+
+
 
 
 
