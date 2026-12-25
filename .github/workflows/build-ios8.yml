@@ -52,11 +52,12 @@ jobs:
       - name: Download 32-bit iPhoneOS 10.3 SDK
         run: |
           set -euo pipefail
-          mkdir -p "$(dirname "$IOS_SDK")" "$SRC_DIR/sdk-repo"
-          git clone --depth 1 --filter=blob:none --sparse "$GH/theos/sdks.git" "$SRC_DIR/sdk-repo"
-          git -C "$SRC_DIR/sdk-repo" sparse-checkout set iPhoneOS10.3.sdk
-          mv "$SRC_DIR/sdk-repo/iPhoneOS10.3.sdk" "$IOS_SDK"
-          rm -rf "$SRC_DIR/sdk-repo"
+          SDK_ARCHIVE="$RUNNER_TEMP/iPhoneOS10.3.sdk.tar.xz"
+          mkdir -p "$(dirname "$IOS_SDK")"
+          curl --fail --location --retry 5 --retry-all-errors \
+            "https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS10.3.sdk.tar.xz" \
+            --output "$SDK_ARCHIVE"
+          tar -xJf "$SDK_ARCHIVE" -C "$(dirname "$IOS_SDK")"
           test -f "$IOS_SDK/usr/include/AvailabilityVersions.h"
       - name: Build & Install SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
@@ -237,6 +238,8 @@ jobs:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
           if-no-files-found: error
+
+
 
 
 
