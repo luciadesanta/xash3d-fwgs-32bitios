@@ -68,7 +68,15 @@ jobs:
       - name: Build & Install SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
           set -euo pipefail
+          BIN="$IOS_PREFIX/bin"
+          COMMON="-target armv7-apple-ios8.0 -isysroot $IOS_SDK -B$BIN -miphoneos-version-min=8.0 -Wno-error=declaration-after-statement"
+          CFLAGS="${CFLAGS:-$COMMON -O2}"
+          CXXFLAGS="${CXXFLAGS:-$COMMON -O2 -stdlib=libc++}"
+          AR="${AR:-$BIN/arm-apple-darwin11-ar}"
+          RANLIB="${RANLIB:-$BIN/arm-apple-darwin11-ranlib}"
+
           cd "$SRC_DIR"
+          rm -rf SDL SDL/build
           git clone --depth 1 --branch release-2.0.14 "$GH/libsdl-org/SDL.git"
 
           cat <<'EOF' > SDL/src/misc/macosx/SDL_sysurl.m
@@ -110,7 +118,6 @@ jobs:
           new_text, count = pattern.subn(repl, text)
           print(f"Patched SDL_uikitviewcontroller.m occurrences: {count}")
           if count == 0:
-              # Fallback: neutralize individual calls if they aren't adjacent
               text = re.sub(
                   r"\[viewcontroller\s+setNeedsUpdateOfHomeIndicatorAutoHidden\s*\];",
                   "if ([viewcontroller respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) { [viewcontroller performSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]; }",
