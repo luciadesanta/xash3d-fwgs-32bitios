@@ -27,7 +27,7 @@ jobs:
       - name: Set iOS 8 armv7 Environment
         run: |
           SDK="$HOME/sdks/iPhoneOS10.3.sdk"
-          FLAGS="-arch armv7 -isysroot $SDK -miphoneos-version-min=8.0"
+          FLAGS="-arch armv7 -isysroot $SDK -miphoneos-version-min=8.0 -Wno-error=declaration-after-statement"
           echo "SDK=$SDK" >> $GITHUB_ENV
           echo "CC=clang $FLAGS" >> $GITHUB_ENV
           echo "CXX=clang++ $FLAGS -stdlib=libc++" >> $GITHUB_ENV
