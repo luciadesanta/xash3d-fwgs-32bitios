@@ -1,4 +1,4 @@
-name: Build Xash3D FWGS (iOS 8 armv7)
+name: Build Xash3D FWGS (iOS 8 armv7 via cctools-port)
 
 on:
   workflow_dispatch:
@@ -9,12 +9,24 @@ env:
   GH: "https://github.com"
 
 jobs:
-  build-armv7:
-    runs-on: macos-15
+  build-armv7-linux:
+    runs-on: ubuntu-latest
     steps:
-      - name: Install build dependencies
+      - name: Install Linux build tools & Clang
         run: |
-          python3 -m pip install --break-system-packages cmake ninja
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang llvm lld cmake ninja-build \
+            autoconf automake libtool pkg-config libssl-dev libxml2-dev uuid-dev \
+            zlib1g-dev libbz2-dev python3 git curl zip
+
+      - name: Build cctools-port (Apple ld64 & binutils for Linux)
+        run: |
+          git clone --depth 1 "$GH/tpoechtrager/cctools-port.git"
+          cd cctools-port/cctools
+          ./configure --prefix=$HOME/ios-toolchain --target=arm-apple-darwin11
+          make -j$(nproc)
+          make install
+          echo "$HOME/ios-toolchain/bin" >> $GITHUB_PATH
 
       - name: Download 32-bit iPhoneOS 10.3 SDK
         run: |
@@ -24,30 +36,38 @@ jobs:
           mv $HOME/sdks/repo/iPhoneOS10.3.sdk $HOME/sdks/iPhoneOS10.3.sdk
           touch $HOME/sdks/iPhoneOS10.3.sdk/usr/include/AvailabilityVersions.h
 
-      - name: Set iOS 8 armv7 Environment
+      - name: Set iOS 8 armv7 Cross-Compiler Environment
         run: |
           SDK="$HOME/sdks/iPhoneOS10.3.sdk"
-          FLAGS="-arch armv7 -isysroot $SDK -miphoneos-version-min=8.0 -Wno-error=declaration-after-statement"
+          BIN="$HOME/ios-toolchain/bin"
+          FLAGS="-target armv7-apple-ios8.0 -isysroot $SDK -B$BIN -Wno-error=declaration-after-statement"
           echo "SDK=$SDK" >> $GITHUB_ENV
           echo "CC=clang $FLAGS" >> $GITHUB_ENV
           echo "CXX=clang++ $FLAGS -stdlib=libc++" >> $GITHUB_ENV
+          echo "AR=$BIN/arm-apple-darwin11-ar" >> $GITHUB_ENV
+          echo "RANLIB=$BIN/arm-apple-darwin11-ranlib" >> $GITHUB_ENV
+          echo "STRIP=$BIN/arm-apple-darwin11-strip" >> $GITHUB_ENV
           echo "CFLAGS=$FLAGS -O2" >> $GITHUB_ENV
           echo "CXXFLAGS=$FLAGS -O2 -stdlib=libc++" >> $GITHUB_ENV
-          echo "LDFLAGS=$FLAGS -Wl,-arch,armv7" >> $GITHUB_ENV
+          echo "LDFLAGS=$FLAGS -fuse-ld=$BIN/arm-apple-darwin11-ld" >> $GITHUB_ENV
 
       - name: Build SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
           git clone --depth 1 --branch release-2.0.14 "$GH/libsdl-org/SDL.git"
           cmake -S SDL -B SDL/build -G Ninja \
-            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_NAME=Darwin \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_FLAGS="$CFLAGS" \
+            -DCMAKE_CXX_FLAGS="$CXXFLAGS" \
+            -DCMAKE_AR="$AR" \
+            -DCMAKE_RANLIB="$RANLIB" \
+            -DCMAKE_LINKER="$HOME/ios-toolchain/bin/arm-apple-darwin11-ld" \
             -DCMAKE_OSX_SYSROOT="$SDK" \
-            -DCMAKE_OSX_ARCHITECTURES=armv7 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=8.0 \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DSDL_MISC=OFF \
-            -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF
+            -DSDL_MISC=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF
           cmake --build SDL/build
-          
+
       - name: Clone & Build Xash3D FWGS (with nanogl)
         run: |
           git clone --recursive "$GH/FWGS/xash3d-fwgs.git"
