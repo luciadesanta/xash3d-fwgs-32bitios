@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+env:
+  GH: "https://github.com"
+
 jobs:
   build-armv7:
     runs-on: macos-15-intel
@@ -16,8 +19,9 @@ jobs:
       - name: Download 32-bit iPhoneOS 10.3 SDK
         run: |
           mkdir -p $HOME/sdks
-          curl -fL https://github.com -o $HOME/sdks/sdk.tar.xz
-          tar -xf $HOME/sdks/sdk.tar.xz -C $HOME/sdks/
+          git clone --depth 1 --filter=blob:none --sparse "$GH/theos/sdks.git" $HOME/sdks/repo
+          git -C $HOME/sdks/repo sparse-checkout set iPhoneOS10.3.sdk
+          mv $HOME/sdks/repo/iPhoneOS10.3.sdk $HOME/sdks/iPhoneOS10.3.sdk
 
       - name: Set iOS 8 armv7 Environment
         run: |
@@ -32,7 +36,7 @@ jobs:
 
       - name: Build SDL2 (Static libSDL2.a for iOS 8 armv7)
         run: |
-          git clone --depth 1 --branch release-2.28.5 https://github.com/libsdl-org/SDL.git
+          git clone --depth 1 --branch release-2.28.5 "$GH/libsdl-org/SDL.git"
           cmake -S SDL -B SDL/build -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT="$SDK" \
@@ -43,7 +47,7 @@ jobs:
 
       - name: Clone & Build Xash3D FWGS (with nanogl)
         run: |
-          git clone --recursive https://github.com
+          git clone --recursive "$GH/FWGS/xash3d-fwgs.git"
           cd xash3d-fwgs
           git submodule update --init --checkout 3rdparty/nanogl
           python3 ./waf configure -T release \
@@ -55,7 +59,7 @@ jobs:
 
       - name: Build cs16-client (GoldSrc Protocol 48 client.dylib)
         run: |
-          git clone --recursive https://github.com
+          git clone --recursive "$GH/FWGS/cs16-client.git"
           cd cs16-client
           python3 ./waf configure -T release
           python3 ./waf build
