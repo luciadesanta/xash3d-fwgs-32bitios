@@ -73,7 +73,10 @@ jobs:
         run: |
           git clone --depth 1 --branch release-2.0.14 "$GH/libsdl-org/SDL.git"
           cmake -S SDL -B SDL/build -G Ninja \
-            -DCMAKE_SYSTEM_NAME=Darwin \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT="$SDK" \
+            -DCMAKE_OSX_ARCHITECTURES=armv7 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=8.0 \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_FLAGS="$CFLAGS" \
@@ -81,9 +84,17 @@ jobs:
             -DCMAKE_AR="$AR" \
             -DCMAKE_RANLIB="$RANLIB" \
             -DCMAKE_LINKER="$HOME/ios-toolchain/bin/arm-apple-darwin11-ld" \
-            -DCMAKE_OSX_SYSROOT="$SDK" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DSDL_MISC=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF
+            -DSDL_SHARED=OFF \
+            -DSDL_STATIC=ON \
+            -DSDL_TEST=OFF \
+            -DSDL_COCOA=OFF \
+            -DSDL_CARBON=OFF \
+            -DSDL_FORCEFEEDBACK=OFF \
+            -DCARBON_LIBRARY="" \
+            -DCOCOA_LIBRARY="" \
+            -DFORCEFEEDBACK="" \
+            -DIOS=ON
           cmake --build SDL/build
 
       - name: Clone & Build Xash3D FWGS (with nanogl)
