@@ -121,27 +121,14 @@ jobs:
           python3 - <<'PY'
           import re
           from pathlib import Path
-          p = Path("SDL/src/file/cocoa/SDL_rwopsbundlesupport.m")
+          p = Path("SDL/CMakeLists.txt")
           text = p.read_text()
-          fields = [
-              ("NSFileManager", "file_manager"),
-              ("NSString", "resource_path"),
-              ("NSString", "ns_string_file_component"),
-              ("NSString", "full_path_with_file_to_try"),
-          ]
-          assignments = []
-          for typename, name in fields:
-              pattern = re.compile(rf"(?m)^([ \t]*){typename}\s*\*\s*{name}\s*=\s*(.+);[ \t]*$")
-              text, count = pattern.subn(lambda m: f"{m.group(1)}{name} = {m.group(2)};", text, count=1)
-              if count != 1:
-                  raise SystemExit(f"Expected one initialized {name} declaration in SDL source")
-              assignments.append(f"    {typename}* {name};")
-          marker = re.compile(r"(?m)^([ \t]*)FILE\s*\*\s*fp\s*=\s*NULL;[ \t]*$")
-          text, count = marker.subn(lambda m: m.group(0) + "\n" + "\n".join(m.group(1) + item for item in assignments), text, count=1)
+          pattern = re.compile(r'(?m)^[ \t]*list\(APPEND EXTRA_CFLAGS "-Werror=declaration-after-statement"\)[ \t]*$')
+          text, count = pattern.subn("# iOS armv7: keep this warning non-fatal for SDL's mixed C89/C99 sources", text, count=1)
           if count != 1:
-              raise SystemExit("Could not find SDL bundle function local declarations")
+              raise SystemExit("Could not disable SDL declaration-after-statement as an error")
           p.write_text(text)
-          print("Moved SDL bundle locals before statements for C89 compatibility")
+          print("Disabled SDL's fatal declaration-after-statement warning")
           PY
           cat <<EOF > "$SRC_DIR/ios-armv7.cmake"
           set(CMAKE_SYSTEM_NAME Darwin)
@@ -238,6 +225,7 @@ jobs:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
           if-no-files-found: error
+
 
 
 
