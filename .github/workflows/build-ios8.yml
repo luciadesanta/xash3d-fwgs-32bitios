@@ -193,11 +193,20 @@ jobs:
           if ! python3 ./waf configure -T release \
             --enable-gles1 \
             --sdl2="$IOS_PREFIX"; then
-            echo "--- Waf config.log ---"
-            cat build/config.log || true
+            echo "--- Relevant Waf configure diagnostics ---"
+            if ! grep -niE -C 2 "error:|fatal error|failed|not found|undefined reference|unrecognized option|cannot find|ld:" build/config.log | tail -n 100; then
+              tail -n 40 build/config.log
+            fi
             exit 1
           fi
           python3 ./waf build -j"$(nproc)"
+      - name: Upload Waf configure log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: waf-config-log
+          path: /home/runner/src/xash3d-fwgs/build/config.log
+          if-no-files-found: ignore
       - name: Build cs16-client (GoldSrc Protocol 48 client.dylib)
         run: |
           set -euo pipefail
@@ -239,6 +248,8 @@ jobs:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
           if-no-files-found: error
+
+
 
 
 
