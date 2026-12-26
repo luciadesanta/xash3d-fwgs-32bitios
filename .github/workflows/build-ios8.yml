@@ -172,6 +172,12 @@ jobs:
             -DFORCEFEEDBACK=""
           cmake --build SDL/build
           cmake --install SDL/build
+          FRAMEWORK="$IOS_PREFIX/Frameworks/SDL2.framework"
+          test -f "$IOS_PREFIX/include/SDL2/SDL.h"
+          test -f "$IOS_PREFIX/lib/libSDL2.a"
+          mkdir -p "$FRAMEWORK/Headers"
+          cp -R "$IOS_PREFIX/include/SDL2/." "$FRAMEWORK/Headers/"
+          cp "$IOS_PREFIX/lib/libSDL2.a" "$FRAMEWORK/SDL2"
       - name: Clone & Build Xash3D FWGS (with nanogl)
         run: |
           set -euo pipefail
@@ -190,9 +196,7 @@ jobs:
           git clone --recursive "$GH/FWGS/xash3d-fwgs.git"
           cd xash3d-fwgs
           git submodule update --init --checkout 3rdparty/nanogl
-          pkg-config --modversion sdl2
-          pkg-config --cflags --libs sdl2
-          if ! python3 ./waf configure -T release --enable-gles1; then
+          if ! python3 ./waf configure -T release --enable-gles1 --sdl2="$IOS_PREFIX/Frameworks/SDL2.framework"; then
             echo "--- Relevant Waf configure diagnostics ---"
             if ! grep -niE -C 2 "error:|fatal error|failed|not found|undefined reference|unrecognized option|cannot find|ld:" build/config.log | tail -n 100; then
               tail -n 40 build/config.log
@@ -248,6 +252,7 @@ jobs:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
           if-no-files-found: error
+
 
 
 
