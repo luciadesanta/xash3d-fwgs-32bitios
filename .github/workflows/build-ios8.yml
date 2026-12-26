@@ -47,6 +47,10 @@ jobs:
             --with-libblocksruntime=/usr
           make -j"$(nproc)"
           make install
+          for tool in ld as; do
+            test -x "$IOS_PREFIX/bin/arm-apple-darwin11-$tool"
+            ln -sfn "$IOS_PREFIX/bin/arm-apple-darwin11-$tool" "$IOS_PREFIX/bin/$tool"
+          done
           echo "$IOS_PREFIX/bin" >> "$GITHUB_PATH"
           echo "LD_LIBRARY_PATH=$IOS_PREFIX/lib" >> "$GITHUB_ENV"
       - name: Download 32-bit iPhoneOS 10.3 SDK
@@ -171,33 +175,43 @@ jobs:
       - name: Clone & Build Xash3D FWGS (with nanogl)
         run: |
           set -euo pipefail
-          IOS_TARGET="armv7-apple-ios8.0"
-          IOS_FLAGS="--target=$IOS_TARGET -isysroot $IOS_SDK -B$IOS_PREFIX/bin -miphoneos-version-min=8.0"
+          IOS_TARGET="arm-apple-darwin11"
+          IOS_FLAGS="--target=$IOS_TARGET -arch armv7 -isysroot $IOS_SDK -B$IOS_PREFIX/bin -miphoneos-version-min=8.0"
           export CC="clang $IOS_FLAGS"
           export CXX="clang++ $IOS_FLAGS -stdlib=libc++"
           export CFLAGS="$IOS_FLAGS -O2"
           export CXXFLAGS="$IOS_FLAGS -O2 -stdlib=libc++"
           export LDFLAGS="$IOS_FLAGS -L$IOS_PREFIX/lib"
           export PKG_CONFIG_LIBDIR="$IOS_PREFIX/lib/pkgconfig"
+          export AR="$IOS_PREFIX/bin/arm-apple-darwin11-ar"
+          export RANLIB="$IOS_PREFIX/bin/arm-apple-darwin11-ranlib"
+          export STRIP="$IOS_PREFIX/bin/arm-apple-darwin11-strip"
           cd "$SRC_DIR"
           git clone --recursive "$GH/FWGS/xash3d-fwgs.git"
           cd xash3d-fwgs
           git submodule update --init --checkout 3rdparty/nanogl
-          python3 ./waf configure -T release \
+          if ! python3 ./waf configure -T release \
             --enable-gles1 \
-            --sdl2="$IOS_PREFIX"
+            --sdl2="$IOS_PREFIX"; then
+            echo "--- Waf config.log ---"
+            cat build/config.log || true
+            exit 1
+          fi
           python3 ./waf build -j"$(nproc)"
       - name: Build cs16-client (GoldSrc Protocol 48 client.dylib)
         run: |
           set -euo pipefail
-          IOS_TARGET="armv7-apple-ios8.0"
-          IOS_FLAGS="--target=$IOS_TARGET -isysroot $IOS_SDK -B$IOS_PREFIX/bin -miphoneos-version-min=8.0"
+          IOS_TARGET="arm-apple-darwin11"
+          IOS_FLAGS="--target=$IOS_TARGET -arch armv7 -isysroot $IOS_SDK -B$IOS_PREFIX/bin -miphoneos-version-min=8.0"
           export CC="clang $IOS_FLAGS"
           export CXX="clang++ $IOS_FLAGS -stdlib=libc++"
           export CFLAGS="$IOS_FLAGS -O2"
           export CXXFLAGS="$IOS_FLAGS -O2 -stdlib=libc++"
           export LDFLAGS="$IOS_FLAGS -L$IOS_PREFIX/lib"
           export PKG_CONFIG_LIBDIR="$IOS_PREFIX/lib/pkgconfig"
+          export AR="$IOS_PREFIX/bin/arm-apple-darwin11-ar"
+          export RANLIB="$IOS_PREFIX/bin/arm-apple-darwin11-ranlib"
+          export STRIP="$IOS_PREFIX/bin/arm-apple-darwin11-strip"
           cd "$SRC_DIR"
           git clone --recursive "$GH/FWGS/cs16-client.git"
           cd cs16-client
@@ -225,6 +239,7 @@ jobs:
           name: xash3d-ios8-armv7
           path: xash3d-ios8-armv7.zip
           if-no-files-found: error
+
 
 
 
